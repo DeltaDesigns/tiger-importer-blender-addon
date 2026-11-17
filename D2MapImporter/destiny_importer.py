@@ -13,6 +13,7 @@ from .materials import *
 from .lights import *
 from .api import *
 from .decals import *
+from .cinematics import setup_cinematic
 from .bytecode import raw_bytecode_materials, time_cb0_groups, failed_bytecode_materials, add_time_modifiers
 
 # ImportHelper is a helper class, defines filename and
@@ -343,7 +344,7 @@ def DoImport(self):
 
         # Import single FBX if not a map
         mesh_file = os.path.join(f'{AssetsPath}', f'{Cfg["MeshName"]}.fbx')
-        if not ImportFBX(self, mesh_file):
+        if not ImportFBX(self, mesh_file, force_animations=Is_Cinematic(Type)): # the animations are the whole point of a cinematic
             return
         
         if Game == TigerGame.MARATHON and "Weapon" in Type:
@@ -359,11 +360,12 @@ def DoImport(self):
                     bpy.ops.object.transform_apply()
 
             # object transform offsets
-            for name, mesh in globals.Cfg["Parts"].items():
+            for name, mesh in ([] if Is_Cinematic(Type) else globals.Cfg["Parts"].items()):
                 if "TranslationOffset" in mesh:
                     location = mesh["TranslationOffset"]
                     rot = mesh["RotationOffset"]
                     quat = mathutils.Quaternion([rot[3], rot[0], rot[1], rot[2]])
+                    scale = mathutils.Vector([mesh.get("ScaleOffset", 1.0)] * 3)
 
                     for obj in GetCfgParts():
                         armature = obj.find_armature()
@@ -371,11 +373,13 @@ def DoImport(self):
                             armature.location += mathutils.Vector(location)
                             armature.rotation_mode = 'QUATERNION'
                             armature.rotation_quaternion = quat @ obj.rotation_quaternion
+                            armature.scale = scale
                             break
 
                         obj.location += mathutils.Vector(location)
                         obj.rotation_mode = 'QUATERNION'
                         obj.rotation_quaternion = quat @ obj.rotation_quaternion
+                        obj.scale = scale
 
             # Entity children that follow a bone on their parent, attached once everything is imported
             if "Parent" in Cfg:
@@ -394,6 +398,9 @@ def DoImport(self):
     # Weapons also have their first person rig and its animations
     if Is_Gear(Type) and self.import_animations:
         import_first_person_rig(self)
+
+    if Is_Cinematic(Type):
+        setup_cinematic(self)
 
     # Add terrain dyemaps if applicable
     if "Terrain" in Type and "TerrainDyemaps" in Cfg:

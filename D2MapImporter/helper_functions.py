@@ -10,12 +10,12 @@ import re
 from . import destiny_importer as globals
 from . import helper_functions as Helpers
 
-def ImportFBX(self, modelPath):
+def ImportFBX(self, modelPath, force_animations=False):
     if os.path.isfile(modelPath):
         Helpers.log_debug(f'Importing FBX {modelPath}')
         before = set(bpy.data.objects)
         bpy.ops.import_scene.fbx(filepath=modelPath,
-                                use_anim=self.import_animations,
+                                use_anim=self.import_animations or force_animations,
                                 use_custom_normals= not any(x in globals.Type for x in ['Decorators', 'SpeedTrees']), 
                                 ignore_leaf_bones=False, 
                                 automatic_bone_orientation=True,
@@ -59,6 +59,9 @@ def Is_Map(ExportType):
 
 def Is_Gear(ExportType):
     return "API" in ExportType or "D1API" in ExportType
+
+def Is_Cinematic(ExportType):
+    return ExportType == "Cinematic"
 
 def Is_Anim(ExportType):
     return "Emote" in ExportType
