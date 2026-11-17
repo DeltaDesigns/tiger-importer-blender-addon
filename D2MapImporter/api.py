@@ -2,6 +2,8 @@ import mathutils
 import bpy
 import os
 import json
+import re
+import time
 
 from . import destiny_importer as globals
 from . import materials
@@ -311,6 +313,8 @@ def import_first_person_rig(self):
     rename_bones(armature, old_armature_name)
     add_weapon_points(armature)
 
+    import_animation_files(armature, f'{globals.Cfg["MeshName"]}_FirstPerson')
+
     Helpers.log(f"Imported first person rig {armature.name}")
 
 def find_rig_bone(armature, name, game_head):
@@ -432,6 +436,130 @@ def rename_action_bones(armature_obj, old_armature_name, renamed):
         for group in action_groups(action):
             if group.name in renamed:
                 group.name = renamed[group.name]
+
+
+# Individual animations exported to /Animations/<fbx name>/ 
+# Falls back to animations in the model fbx if the folder doesnt exist
+def animation_folder(name):
+    folder = os.path.join(globals.AssetsPath, "Animations", name)
+    if os.path.isdir(folder) and any(f.lower().endswith(".fbx") for f in os.listdir(folder)):
+        return folder
+    
+    return None
+
+
+def renamed_bone_name(name):
+    if "." in name:
+        return name
+    
+    if checkHex(name):
+        if len(name) == 7: # stupid stupid stupid stupid
+            name = name + "0"
+        return mapped_bone_name(name) or name
+    
+    return name
+
+
+def armature_bone_name(name, bone_names):
+    if name in bone_names:
+        return name
+    
+    renamed = renamed_bone_name(name)
+    return renamed if renamed in bone_names else name
+
+
+def rename_fcurve_bones(action, bone_names):
+    prefix = 'pose.bones["'
+    for fcurve in action_fcurves(action):
+        path = fcurve.data_path
+        if not path.startswith(prefix):
+            continue
+
+        name, _, rest = path[len(prefix):].partition('"]')
+        renamed = armature_bone_name(name, bone_names)
+        if renamed != name:
+            fcurve.data_path = f'{prefix}{renamed}"]{rest}'
+
+    for group in action_groups(action):
+        group.name = armature_bone_name(group.name, bone_names)
+
+
+def import_animation_file(armature, path):
+    objects_before = set(bpy.data.objects)
+    actions_before = set(bpy.data.actions)
+
+    bpy.ops.import_scene.fbx(filepath=path,
+                            use_anim=True,
+                            ignore_leaf_bones=False,
+                            automatic_bone_orientation=True,
+                            global_scale=100.0,
+                            use_image_search=False,
+                            use_manual_orientation=True,
+                            axis_up='Z',
+                            axis_forward='-X')
+
+    new_objects = [o for o in bpy.data.objects if o not in objects_before]
+    new_actions = [a for a in bpy.data.actions if a not in actions_before]
+    armature_data = [o.data for o in new_objects if o.type == 'ARMATURE']
+
+    bone_names = {bone.name for bone in armature.data.bones}
+    for action in new_actions:
+        rename_fcurve_bones(action, bone_names)
+
+        parts = action.name.split("|")
+        parts[0] = re.sub(r"\.\d{3}$", "", parts[0])
+
+        action.name = "|".join(parts)
+        action.use_fake_user = True 
+
+    if new_actions and (armature.animation_data is None or armature.animation_data.action is None):
+        armature.animation_data_create()
+        armature.animation_data.action = new_actions[0]
+
+        try:
+            if getattr(armature.animation_data, "action_slot", None) is None and len(new_actions[0].slots):
+                armature.animation_data.action_slot = new_actions[0].slots[0]
+        except Exception as e:
+            Helpers.log_debug(f'Couldnt assign the action slot: {e}')
+
+    for obj in new_objects:
+        bpy.data.objects.remove(obj, do_unlink=True)
+        
+    for data in armature_data:
+        if data.users == 0:
+            bpy.data.armatures.remove(data)
+
+    return len(new_actions)
+
+
+def import_animation_files(armature, name):
+    folder = animation_folder(name)
+    if folder is None:
+        return False
+
+    files = sorted(f for f in os.listdir(folder) if f.lower().endswith(".fbx"))
+    Helpers.log(f'Importing {len(files)} animation files from {folder}')
+
+    started = time.perf_counter()
+    chunk_started = started
+    imported = 0
+    failed = 0
+    for index, file in enumerate(files):
+        try:
+            imported += import_animation_file(armature, os.path.join(folder, file))
+        except Exception as e:
+            failed += 1
+            Helpers.log(f'Failed to import animation {file}: {e}')
+
+        if (index + 1) % 100 == 0:
+            now = time.perf_counter()
+            Helpers.log_debug(f'Animation files {index - 99}-{index} took {now - chunk_started:.1f}s')
+            chunk_started = now
+
+    total = time.perf_counter() - started
+    Helpers.log(f'Imported {imported} animations from {len(files)} files in {total:.1f}s ({failed} failed)')
+    return True
+
 
 
 def action_channelbags(action):

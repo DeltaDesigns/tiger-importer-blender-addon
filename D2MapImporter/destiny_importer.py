@@ -359,7 +359,7 @@ def DoImport(self):
                 if parts:
                     bpy.ops.object.transform_apply()
 
-            # object transform offsets
+            # object transform offsets, the actors of a cinematic are placed by their animation
             for name, mesh in ([] if Is_Cinematic(Type) else globals.Cfg["Parts"].items()):
                 if "TranslationOffset" in mesh:
                     location = mesh["TranslationOffset"]
@@ -394,6 +394,12 @@ def DoImport(self):
 
     if self.rename_bones or Is_Gear(Type) or Is_Anim(Type):
         fix_dupe_bones()
+
+    if self.import_animations and not Is_Map(Type):
+        parts = GetCfgParts()
+        main_armature = parts[0].find_armature() if parts else None
+        if main_armature is not None:
+            import_animation_files(main_armature, Cfg["MeshName"])
 
     # Weapons also have their first person rig and its animations
     if Is_Gear(Type) and self.import_animations:

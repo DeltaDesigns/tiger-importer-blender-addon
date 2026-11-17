@@ -70,7 +70,8 @@ def add_camera_depth_of_field(camera, timeline):
     dof.use_dof = True
 
     key_values(dof, "focus_distance", info["FocusDistance"], 1)
-    key_values(dof, "aperture_fstop", info["FStop"], 1)
+    fstops = [f * 10 for f in info["FStop"]] # eh, not perfect but it looks good enough i guess
+    key_values(dof, "aperture_fstop", fstops, 1)
 
     animation = camera.data.animation_data
     if animation and animation.action:
@@ -79,9 +80,12 @@ def add_camera_depth_of_field(camera, timeline):
                 for point in fcurve.keyframe_points:
                     point.interpolation = 'LINEAR'
 
+    Helpers.log_debug(f"Cinematic camera depth of field: focus distance {min(info['FocusDistance']):.2f} - {max(info['FocusDistance']):.2f}, f-stop {min(fstops):.2f} - {max(fstops):.2f}")
+
 def key_values(owner, property_name, values, first_frame):
     last = len(values) - 1
     for i, value in enumerate(values):
+        # the middle of a run of the same value
         if 0 < i < last and value == values[i - 1] and value == values[i + 1]:
             continue
 
