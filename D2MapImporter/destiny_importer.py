@@ -392,7 +392,8 @@ def DoImport(self):
         if Is_Gear(Type):
             assign_gear_shader()
 
-    if self.rename_bones or Is_Gear(Type) or Is_Anim(Type):
+    # a cinematic has an armature for every actor, fix_dupe_bones would merge them all into the first one, setup_cinematic renames them instead
+    if (self.rename_bones or Is_Gear(Type) or Is_Anim(Type)) and not Is_Cinematic(Type):
         fix_dupe_bones()
 
     if self.import_animations and not Is_Map(Type):

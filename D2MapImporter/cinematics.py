@@ -1,11 +1,12 @@
 import bpy
 import json
 import math
+import mathutils
 import os
 
 from . import destiny_importer as globals
 from . import helper_functions as Helpers
-from .api import action_fcurves
+from .api import action_fcurves, rename_bones
 
 def read_timeline():
     path = os.path.join(globals.AssetsPath, f'{globals.Cfg["MeshName"]}_timeline.json')
@@ -16,9 +17,61 @@ def read_timeline():
     with open(path, 'r') as f:
         return json.load(f)
 
+def rename_actor_bones(self, timeline):
+    models = {actor["Model"] for entry in timeline.get("Scenes", []) for actor in entry.get("Actors", []) if (self.rename_bones or actor.get("IsPlayer")) and not actor.get("IsCamera") and actor.get("Model")}
+    if not models:
+        return
+
+    collection = globals.ImportCollection
+    armatures = []
+    for obj in (collection.all_objects if collection else bpy.data.objects):
+        # the parts are named after the entity of the actor
+        if obj.type != 'MESH' or not any(Helpers.StripNameSuffix(obj.name).startswith(model) for model in models):
+            continue
+
+        armature = obj.find_armature()
+        if armature is not None and armature not in armatures:
+            armatures.append(armature)
+
+    for armature in armatures:
+        rename_bones(armature, armature.name)
+
+    Helpers.log(f"Cinematic: renamed the bones of {len(armatures)} armature(s)")
+
+def apply_global_transform(timeline):
+    info = timeline.get("Transform") if timeline else None
+    if not info:
+        return
+
+    collection = globals.ImportCollection
+    roots = [obj for obj in (collection.all_objects if collection else bpy.data.objects) if obj.parent is None]
+    if not roots:
+        return
+
+    x, y, z, w = info["Rotation"]
+    rotation = mathutils.Quaternion((w, x, y, z))
+    if rotation.magnitude < 0.5: # no rotation stored
+        rotation = mathutils.Quaternion((1, 0, 0, 0))
+    rotation.normalize()
+
+    empty = bpy.data.objects.new(f"{globals.Name} Transform", None)
+    empty.empty_display_type = 'ARROWS'
+    (collection or bpy.context.scene.collection).objects.link(empty)
+    empty.rotation_mode = 'QUATERNION'
+    empty.rotation_quaternion = rotation
+    empty.location = mathutils.Vector(info["Translation"])
+
+    for obj in roots:
+        obj.parent = empty
+        obj.matrix_parent_inverse = mathutils.Matrix.Identity(4)
+
+    Helpers.log(f"Cinematic: placed {len(roots)} object(s) at {tuple(round(v, 2) for v in info['Translation'])}")
+
 def setup_cinematic(self):
     scene = bpy.context.scene
     timeline = read_timeline()
+    if timeline:
+        rename_actor_bones(self, timeline)
 
     if timeline:
         scene.render.fps = int(round(timeline.get("FrameRate", 30)))
@@ -43,6 +96,7 @@ def setup_cinematic(self):
     cameras = [obj for obj in (collection.all_objects if collection else bpy.data.objects) if obj.type == 'CAMERA']
     if not cameras:
         Helpers.log("The cinematic has no camera")
+        apply_global_transform(timeline)
         return
 
     camera = cameras[0]
@@ -60,6 +114,8 @@ def setup_cinematic(self):
 
     if timeline:
         add_camera_depth_of_field(camera, timeline)
+
+    apply_global_transform(timeline)
 
 def add_camera_depth_of_field(camera, timeline):
     info = timeline.get("Camera")
