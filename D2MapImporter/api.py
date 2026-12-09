@@ -29,14 +29,6 @@ def import_marathon_weapon():
             obj = Helpers.GetCfgPart(part, lookup)
             if not obj:
                 continue
-            # Maybe do for all Marathon imports? blend file size could become an issue maybe tho?
-            Helpers.store_vertex_positions_attribute(obj)
-            Helpers.store_split_normals_attribute(obj)
-
-        for part, material in part_materials.items():
-            obj = Helpers.GetCfgPart(part, lookup)
-            if not obj:
-                continue
 
             armature = obj.find_armature()
             ### Offset applying ##

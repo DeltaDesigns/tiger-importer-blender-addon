@@ -347,6 +347,11 @@ def DoImport(self):
         if not ImportFBX(self, mesh_file, force_animations=Is_Cinematic(Type)): # the animations are the whole point of a cinematic
             return
         
+        if Game == TigerGame.MARATHON:
+            for obj in GetCfgParts():
+                store_vertex_positions_attribute(obj)
+                store_split_normals_attribute(obj)
+
         if Game == TigerGame.MARATHON and "Weapon" in Type:
             import_marathon_weapon()
         else:
